@@ -319,12 +319,23 @@ class Sync(unittest.TestCase):
         self.assertEqual(p1["subject"], "HARROC - Show A - SET")
         self.assertEqual(p2["subject"], "S - STRIKE")                    # no facility
         body = p1["body"]["content"]
-        self.assertEqual(body, 'Foreman: Bob. Line 1<br>Line 2<br>SharePoint: <a href="https://x.com/p?a=1&amp;b=2">Plan'
+        self.assertEqual(body, 'Foreman: Bob<br>Line 1<br>Line 2<br>SharePoint: <a href="https://x.com/p?a=1&amp;b=2">Plan'
                                '</a><br>SharePoint: call Erin')
         self.assertNotIn("K1", body)                                     # nothing of the key in the notes
         props = {x["id"]: x["value"] for x in p1["singleValueExtendedProperties"]}
         self.assertEqual(props[se.KEY_PROP], "K1")
         self.assertEqual(props[se.HASH_PROP], se._field_hash(pd.Series(r)))
+
+    def test_crew_total_and_names_in_notes(self):
+        row = {**_shift("K1"), "FOREMAN": "Bob", "CREW_LIST": ["Bob", "Jane Doe", "Mike Lee"], "EXTRA_CREW": 2,
+               "NOTES": "Bring lifts"}
+        self.assertEqual(se._event_notes(row), "Foreman: Bob\nCrew (5 total): Jane Doe, Mike Lee, +2\nBring lifts")
+        no_foreman = {**_shift("K2"), "CREW_LIST": ["Jane Doe"], "EXTRA_CREW": 0}
+        self.assertEqual(se._event_notes(no_foreman), "Foreman: TBD\nCrew (1 total): Jane Doe")
+        foreman_only = {**_shift("K3"), "FOREMAN": "Bob", "CREW_LIST": ["Bob"], "EXTRA_CREW": 0}
+        self.assertEqual(se._event_notes(foreman_only), "Foreman: Bob")
+        changed = {**row, "CREW_LIST": ["Bob", "Jane Doe"]}
+        self.assertNotEqual(se._field_hash(pd.Series(row)), se._field_hash(pd.Series(changed)))  # crew edit updates
 
     def test_tracking_from_properties_or_legacy_body(self):
         new = {"singleValueExtendedProperties": [{"id": se.KEY_PROP.replace("GES_KEY", "ges_key"), "value": "K"},
@@ -493,6 +504,59 @@ class AdminAlerts(unittest.TestCase):
         self.assertIn("Mail.Send", se.alert_admins("t", ["a"]))
         self.status = 202
         self.assertIn("Emailed 1", se.alert_admins("t", ["a"]))
+
+
+class SweepDeletes(unittest.TestCase):
+    """run_sweep checks for deleted shifts only when a file changed, or until the check last succeeded."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        names = ("SWEEP_STATE_FILE", "SWEEP_STATUS_FILE", "SWEEP_CONFIG_FILE", "get_graph_token", "load_all",
+                 "ensure_outlook_categories", "sync_rows", "remove_deleted_shifts", "alert_admins")
+        self.orig = {n: getattr(se, n) for n in names}
+        for n in names[:3]:
+            setattr(se, n, Path(self.tmp) / f"{n}.json")
+        self.files = [{"path": "Las Vegas/a.xlsx", "modified": "1"}]
+        self.checks, self.delete_ok = 0, True
+        se.get_graph_token = lambda: "t"
+        se.load_all = lambda t: (self.files, {f["path"]: pd.DataFrame([_shift("K1")]) for f in self.files}, {}, "adm")
+        se.ensure_outlook_categories = lambda t, m: ""
+        se.sync_rows = lambda t, df, d: ({"created": 0, "updated": 0, "skipped": 1, "failed": 0, "past": 0}, [], [])
+        se.alert_admins = lambda t, p: ""
+
+        def remove(t, parsed, errors):
+            self.checks += 1
+            return [("K0", "m", self.delete_ok)], ""
+        se.remove_deleted_shifts = remove
+
+    def tearDown(self):
+        for n, f in self.orig.items():
+            setattr(se, n, f)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_skipped_until_a_file_changes(self):
+        se.run_sweep()
+        se.run_sweep()
+        self.assertEqual(self.checks, 1)                       # nothing changed: second sweep skips it
+        self.files = [{"path": "Las Vegas/a.xlsx", "modified": "2"}]
+        se.run_sweep()
+        self.assertEqual(self.checks, 2)                       # file saved again
+        self.files.append({"path": "Chicago/b.xlsx", "modified": "1"})
+        se.run_sweep()
+        self.files.pop()
+        se.run_sweep()
+        self.assertEqual(self.checks, 4)                       # file added, then removed
+        self.assertIsNone(se.sweep_status()["error"])
+
+    def test_failed_delete_is_retried(self):
+        self.delete_ok = False
+        se.run_sweep()
+        se.run_sweep()
+        self.assertEqual(self.checks, 2)
+        self.delete_ok = True
+        se.run_sweep()
+        se.run_sweep()
+        self.assertEqual(self.checks, 3)
 
 
 class Overtime(unittest.TestCase):

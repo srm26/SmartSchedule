@@ -2,7 +2,7 @@
 """
 GES SmartSchedule - AI-Powered Electrical Labor Calendar
 The page shows every schedule file in the SharePoint calendar folders; the sidebar picks the calendar to view.
-The 15-minute Outlook sync runs on its own (sync_engine.py, started by startup.sh).
+The 5-minute Outlook sync runs on its own (sync_engine.py, started by startup.sh).
 """
 import streamlit as st
 import pandas as pd
@@ -134,7 +134,7 @@ def _load_sharepoint():
 
 @st.cache_data(ttl=60, show_spinner="Reading the Outlook calendar...")
 def _read_outlook(mailbox, start, end, time_zone):
-    """Events in the calendar's mailbox (read-only), kept 1 minute; 'Reload from Outlook' clears it."""
+    """Events in the calendar's mailbox (read-only), kept 1 minute."""
     return read_calendar_events(get_graph_token(), mailbox, start, end, time_zone)
 
 # Outlook color category (preset) -> event fill on the Outlook Calendar page
@@ -365,7 +365,7 @@ elif "Schedule" in page:
     # ── Push to Outlook ──────────────────────────────────────────────
     with tab_push:
         st.markdown('<div class="section-title">Push to Outlook Calendars</div>', unsafe_allow_html=True)
-        st.caption("Auto-Sync does this every 15 minutes. Use this to push the shown calendar now.")
+        st.caption(f"Auto-Sync does this every {SYNC_MINUTES} minutes. Use this to push the shown calendar now.")
         dups   = duplicate_ids(list(sp_parsed.values()))
         future = df["DATE"] >= today()
         df_fut = df[future]
@@ -470,7 +470,7 @@ elif page == "Outlook Calendar":
         d = pd.Timestamp(st.session_state.oc_day).replace(day=1) + pd.DateOffset(months=step)
         st.session_state.oc_day = d.date()
 
-    c1, c2, c3, c4, c5 = st.columns([3, 1, 1, 1, 2])
+    c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
     with c1:
         oc_cal = st.selectbox("Calendar", _cals, index=_cals.index(view) if view in _cals else 0, key="oc_cal")
     with c2:
@@ -479,9 +479,6 @@ elif page == "Outlook Calendar":
         st.button("Today", on_click=lambda: st.session_state.update(oc_day=today().date()), use_container_width=True)
     with c4:
         st.button("Next month ▶", on_click=_oc_shift_month, args=(1,), use_container_width=True)
-    with c5:
-        if st.button("Reload from Outlook", use_container_width=True):
-            _read_outlook.clear()
 
     cal_cfg = CALENDARS[oc_cal]
     sel_day = pd.Timestamp(st.session_state.oc_day)

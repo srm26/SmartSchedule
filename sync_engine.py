@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 SmartSchedule sync engine: reads the schedule files from SharePoint and keeps the Outlook calendars in step.
-No Streamlit here, so it runs on its own:  python sync_engine.py   syncs every 15 minutes (started by startup.sh
+No Streamlit here, so it runs on its own:  python sync_engine.py   syncs every 5 minutes (started by startup.sh
 when the App Service starts, so auto-sync no longer waits for someone to open the app). app.py uses the same code.
 
 - One SharePoint folder per calendar (admin workbook, Calendars sheet). Every row in a file goes to its
@@ -41,7 +41,7 @@ LV_CREW_COLS  = [1, 2, 3, 4, 5, 6, 7]   # numeric header columns for crew slots
 DEFAULT_TZ    = "Pacific Standard Time"
 LINK_COL      = "SHAREPOINT LINK"        # optional By Day column; shown on the Outlook event notes
 FACILITY_COL  = "FACILITY"
-SYNC_MINUTES  = 15
+SYNC_MINUTES  = 5
 DELETE_DAYS_AHEAD = 548                  # removed shifts are deleted from today through about 18 months ahead
 
 SP_HOSTNAME = "viadcorp.sharepoint.com"
@@ -55,7 +55,7 @@ SWEEP_STATE_FILE  = DATA_DIR / "sweep_state.json"    # last synced version of ea
 SWEEP_STATUS_FILE = DATA_DIR / "sweep_status.json"   # last check / log, shown in the app sidebar
 SWEEP_CONFIG_FILE = DATA_DIR / "sweep_config.json"   # sweep test mode, set from the app sidebar
 ALERTS_SENT_FILE  = DATA_DIR / "alerts_sent.json"    # problems already emailed to the admins
-SYNC_FORMAT = 2   # bump when the way events are stored changes: every file is then synced again
+SYNC_FORMAT = 3   # bump when the way events are stored changes: every file is then synced again
 
 
 def today():
@@ -134,8 +134,19 @@ def ensure_outlook_categories(token, mailbox):
 
 
 def _event_notes(row):
-    """Outlook notes text: foreman, the NOTES column (all its lines), and each SharePoint link on its own line."""
-    notes = f"Foreman: {row['FOREMAN']}. {row['NOTES']}".strip()
+    """Outlook notes text: foreman, crew (total and names, '+N' for unnamed), the NOTES column (all its lines),
+    and each SharePoint link on its own line."""
+    lines = [f"Foreman: {row['FOREMAN']}"]
+    names = list(row.get("CREW_LIST") or [])
+    if names and names[0] == row["FOREMAN"]:
+        names = names[1:]                      # the parser puts the foreman first
+    extra = int(row["EXTRA_CREW"]) if pd.notna(row.get("EXTRA_CREW")) else 0
+    if names or extra:
+        total = len(names) + extra + (row["FOREMAN"] != "TBD")
+        lines.append(f"Crew ({total} total): " + ", ".join(names + ([f"+{extra}"] if extra else [])))
+    if row["NOTES"]:
+        lines.append(row["NOTES"])
+    notes = "\n".join(lines)
     for label, url in row.get("LINKS") or []:
         notes += f"\nSharePoint: [{label}]({url})" if url else f"\nSharePoint: {label}"  # link made by _make_body
     return notes
@@ -651,7 +662,7 @@ def sync_rows(token, df, dup_ids=()):
     return stats, results, not_pushed
 
 
-# ─── AUTO-SYNC (every 15 minutes) ────────────────────────────────────
+# ─── AUTO-SYNC (every 5 minutes) ────────────────────────────────────
 def _read_json(path, default):
     try:
         return json.loads(path.read_text()) if path.exists() else default
@@ -765,6 +776,11 @@ def run_sweep():
                 problems.append(f"{folder}: {err}")
         _write_json(SWEEP_STATE_FILE, state)
 
+        # Deleted shifts can only appear when a file changes, is added or removed, or settings change (that
+        # resets the state). So the check, which reads every calendar, runs only then, or until it last succeeded.
+        files_seen = sorted(f"{f['path']}|{f['modified']}" for f in files) + sorted(errors)
+        if state.get("_deletes_checked") == files_seen:
+            return
         removed, problem = remove_deleted_shifts(token, parsed, errors)
         if problem:
             status["error"] = problem
@@ -777,6 +793,9 @@ def run_sweep():
         if bad_ids:
             status["error"] = f"Could not delete {len(bad_ids)} removed event(s): {', '.join(bad_ids[:10])}"
             problems += [f"Could not delete the Outlook event of removed shift {e} ({m})" for e, m, ok in removed if not ok]
+        if not problem and not bad_ids:
+            state["_deletes_checked"] = files_seen
+            _write_json(SWEEP_STATE_FILE, state)
     except Exception as e:
         status["error"] = str(e)
         log.append(f"❌ Sweep error: {e}")
