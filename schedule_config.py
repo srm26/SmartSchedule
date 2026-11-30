@@ -15,7 +15,8 @@ SmartSchedule settings, kept by an admin in the Excel workbook ADMIN_FILE on Sha
       One admin email per row; new auto-sync problems are emailed to all of them. SEND FROM (first filled
       cell) is the mailbox the email is sent from; the app needs the Mail.Send permission for it.
 
-Outlook colors: red, orange, brown, yellow, green, teal, olive, blue, purple, cranberry, gray.
+Outlook colors (all 25): red, orange, brown, yellow, green, teal, olive, blue, purple, cranberry, steel, gray,
+black, and dark red / orange / brown / yellow / green / teal / olive / blue / purple / cranberry / steel / gray.
 The app re-reads the workbook on every sync. Rows that can't be read are skipped and listed in CONFIG_WARNINGS.
 apply() updates the dicts below in place, so modules that imported them see the new values.
 """
@@ -34,7 +35,13 @@ SHEETS = {
 }
 COLORS = {"red": "preset0", "orange": "preset1", "brown": "preset2", "yellow": "preset3",
           "green": "preset4", "teal": "preset5", "olive": "preset6", "blue": "preset7",
-          "purple": "preset8", "cranberry": "preset9", "gray": "preset12", "grey": "preset12"}
+          "purple": "preset8", "cranberry": "preset9", "steel": "preset10", "dark steel": "preset11",
+          "gray": "preset12", "dark gray": "preset13", "black": "preset14", "dark red": "preset15",
+          "dark orange": "preset16", "dark brown": "preset17", "dark yellow": "preset18", "dark green": "preset19",
+          "dark teal": "preset20", "dark olive": "preset21", "dark blue": "preset22", "dark purple": "preset23",
+          "dark cranberry": "preset24", "grey": "preset12", "dark grey": "preset13"}
+COLOR_NAMES = [k for k in COLORS if "grey" not in k]          # the 25 Outlook colors, without the 'grey' spellings
+_COLOR_LOOKUP = {k.replace(" ", ""): v for k, v in COLORS.items()}  # 'Dark Blue', 'dark-blue', 'darkblue' all work
 
 CALENDARS, FACILITIES, FUNCTION_COLORS, OT_RULES, HOLIDAYS, CONFIG_WARNINGS = {}, {}, {}, {}, {}, []
 ALERTS = {"to": [], "sender": ""}
@@ -51,9 +58,9 @@ def _color(value):
     """Outlook preset for a color name, None when blank; ValueError when unknown."""
     if not value:
         return None
-    preset = COLORS.get(value.lower())
+    preset = _COLOR_LOOKUP.get(re.sub(r"[\s_-]", "", value.lower()))
     if not preset:
-        raise ValueError(f"unknown Outlook color '{value}' (use {', '.join(list(COLORS)[:-1])})")
+        raise ValueError(f"unknown Outlook color '{value}' (use {', '.join(COLOR_NAMES)})")
     return preset
 
 

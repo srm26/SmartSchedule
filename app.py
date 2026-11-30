@@ -140,7 +140,11 @@ def _read_outlook(mailbox, start, end, time_zone):
 # Outlook color category (preset) -> event fill on the Outlook Calendar page
 OUTLOOK_FILL = {"preset0": "#f7b9b9", "preset1": "#fcd3a5", "preset2": "#dcc0a3", "preset3": "#fbeea0",
                 "preset4": "#bfe5bf", "preset5": "#a9e2df", "preset6": "#d8db9f", "preset7": "#b7d5fb",
-                "preset8": "#d9c2f3", "preset9": "#f1aac4", "preset12": "#d9d9d9"}
+                "preset8": "#d9c2f3", "preset9": "#f1aac4", "preset10": "#c9d3dc", "preset11": "#a7b4c0",
+                "preset12": "#d9d9d9", "preset13": "#b5b5b5", "preset14": "#9e9e9e", "preset15": "#e58a8a",
+                "preset16": "#f2b071", "preset17": "#c09a78", "preset18": "#e8d36a", "preset19": "#8fcf8f",
+                "preset20": "#79c9c4", "preset21": "#bcc06e", "preset22": "#8cb8f0", "preset23": "#bb9be6",
+                "preset24": "#e58aa9"}
 DEFAULT_FILL = "#dbe4f0"
 
 if not graph_secrets_ok():

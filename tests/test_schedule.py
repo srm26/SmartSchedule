@@ -95,6 +95,17 @@ class AdminSettings(unittest.TestCase):
         self.assertEqual(alerts, {"to": ["admin1@x.com", "admin2@x.com"], "sender": "test@x.com"})
         self.assertEqual(warn, [])
 
+    def test_all_25_outlook_colors(self):
+        tables = {k: (cols, [list(r) for r in rows]) for k, (cols, rows) in ADMIN.items()}
+        tables["Function Colors"][1].extend([["PREP", "Dark Blue"], ["STANDBY", "dark-cranberry"], ["REPAIR", "steel"],
+                                         ["ON-CALL", "black"], ["BOOTH CHECK", "DarkGrey"]])
+        _, _, fn, _, _, warn, _ = schedule_config.load(_tables(tables))
+        self.assertEqual([fn[k] for k in ("PREP", "STANDBY", "REPAIR", "ON-CALL", "BOOTH CHECK")],
+                         ["preset22", "preset24", "preset10", "preset14", "preset13"])
+        self.assertEqual(warn, [])
+        self.assertEqual(sorted(schedule_config.COLORS[n] for n in schedule_config.COLOR_NAMES),
+                         sorted(f"preset{i}" for i in range(25)))
+
     def test_bad_rows_skipped_with_warnings(self):
         bad = {k: (cols, [list(r) for r in rows]) for k, (cols, rows) in ADMIN.items()}
         bad["Calendars"][1].append(["NOPE", "", "", "", "", ""])                   # no folder / time zone

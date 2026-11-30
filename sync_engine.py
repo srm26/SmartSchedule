@@ -106,7 +106,7 @@ def _tracking(e):
     return (f"legacy:{eid}", "") if eid else ("", "")
 
 
-_PRESET_NAMES = {v: k for k, v in schedule_config.COLORS.items() if k != "grey"}
+_PRESET_NAMES = {schedule_config.COLORS[k]: k for k in schedule_config.COLOR_NAMES}
 
 
 def ensure_outlook_categories(token, mailbox):
