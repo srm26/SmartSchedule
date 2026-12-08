@@ -393,9 +393,15 @@ def get_sharepoint_files(token, drive_id=None):
 
 
 def download_sharepoint_file(token, drive_id, item_id):
-    for attempt in range(3):   # SharePoint sometimes answers 429/5xx for a moment: try again before giving up
-        resp = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/content",
-                            headers=_sp_headers(token), timeout=30, allow_redirects=True)
+    for attempt in range(3):   # SharePoint sometimes answers 429/5xx or times out for a moment: try again
+        try:
+            resp = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/content",
+                                headers=_sp_headers(token), timeout=30, allow_redirects=True)
+        except (requests.Timeout, requests.ConnectionError):
+            if attempt == 2:
+                raise
+            time.sleep(5)
+            continue
         if resp.status_code != 429 and resp.status_code < 500:
             break
         if attempt < 2:
@@ -524,8 +530,9 @@ def parse_lv_byDay(src, sheet_name, calendar):
 
 
 def _temporary(err):
-    """True for a read error that is a temporary Graph/SharePoint outage (429 or 5xx): not worth an admin email."""
-    return bool(re.match(r"(429|5\d\d) ", err))
+    """True for a read error that is a temporary Graph/SharePoint outage (429, 5xx, timeout, dropped connection):
+    not worth an admin email."""
+    return bool(re.match(r"(429|5\d\d) ", err)) or bool(re.search(r"timed out|Connection aborted|Max retries exceeded", err))
 
 
 def load_all(token):

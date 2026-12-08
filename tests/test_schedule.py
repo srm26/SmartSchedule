@@ -426,6 +426,23 @@ class Sync(unittest.TestCase):
             se.requests, se.time.sleep = orig, orig_sleep
         self.assertEqual(len(calls), 3)
 
+    def test_sharepoint_timeout_is_retried(self):
+        import requests
+        orig, orig_sleep, calls = se.requests, se.time.sleep, []
+        ok = types.SimpleNamespace(status_code=200, raise_for_status=lambda: None, content=b"x")
+        def get(*a, **k):
+            calls.append(1)
+            if len(calls) < 3:
+                raise requests.ReadTimeout("Read timed out. (read timeout=30)")
+            return ok
+        se.requests = types.SimpleNamespace(get=get, Timeout=requests.Timeout, ConnectionError=requests.ConnectionError)
+        se.time.sleep = lambda s: None
+        try:
+            self.assertEqual(se.download_sharepoint_file("t", "d", "i"), b"x")
+        finally:
+            se.requests, se.time.sleep = orig, orig_sleep
+        self.assertEqual(len(calls), 3)
+
 
 class OutlookView(unittest.TestCase):
     PAGE1 = {"value": [
@@ -592,6 +609,11 @@ class SweepDeletes(unittest.TestCase):
         err["Chicago/c.xlsx"] = "File is not a zip file"
         se.run_sweep()
         self.assertEqual(len(sent), 2)                         # real read error + deletes skipped
+        err["Chicago/c.xlsx"] = ("HTTPSConnectionPool(host='graph.microsoft.com', port=443): "
+                                 "Read timed out. (read timeout=30)")
+        sent.clear()
+        se.run_sweep()
+        self.assertEqual(sent, [])
 
     def test_failed_delete_is_retried(self):
         self.delete_ok = False
