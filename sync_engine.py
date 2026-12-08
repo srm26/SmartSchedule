@@ -119,8 +119,15 @@ def ensure_outlook_categories(token, mailbox):
         return ""
     url = f"https://graph.microsoft.com/v1.0/users/{mailbox}/outlook/masterCategories"
     headers = {"Authorization": f"Bearer {token}"}
-    resp = requests.get(url, headers=headers, timeout=15)
+    for attempt in range(3):   # Outlook sometimes answers 429/5xx for a moment: try again before giving up
+        resp = requests.get(url, headers=headers, timeout=15)
+        if resp.status_code != 429 and resp.status_code < 500:
+            break
+        if attempt < 2:
+            time.sleep(5)
     if resp.status_code != 200:
+        if resp.status_code not in (401, 403):
+            return ""   # temporary Outlook outage: categories made earlier still apply; next sync tries again
         return (f"could not read Outlook categories in {mailbox} ({resp.status_code}). Events are still tagged; "
                 f"to show colors, grant the app MailboxSettings.ReadWrite or create the categories by hand: "
                 + ", ".join(f"{n} ({_PRESET_NAMES.get(p, p)})" for n, p in wanted.items()))

@@ -405,6 +405,16 @@ class Sync(unittest.TestCase):
         self.assertIn("MailboxSettings.ReadWrite", err)
         self.assertIn("Hard Rock (red)", err)
 
+    def test_temporary_outlook_error_is_retried_and_not_reported(self):
+        orig, orig_sleep, calls = se.requests, se.time.sleep, []
+        se.requests = types.SimpleNamespace(get=lambda *a, **k: calls.append(1) or types.SimpleNamespace(status_code=503))
+        se.time.sleep = lambda s: None
+        try:
+            err = se.ensure_outlook_categories("t", "loews@x.com")
+        finally:
+            se.requests, se.time.sleep = orig, orig_sleep
+        self.assertEqual((err, len(calls)), ("", 3))
+
 
 class OutlookView(unittest.TestCase):
     PAGE1 = {"value": [
