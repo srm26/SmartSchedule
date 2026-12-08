@@ -11,7 +11,8 @@ when the App Service starts, so auto-sync no longer waits for someone to open th
   filtering or inserting rows changes nothing in Outlook. Changing one of those fields replaces the event.
   Rows with the same key in one file are held back with a message (exact copies load once).
 - Shifts removed from Excel are deleted from Outlook (today to +18 months), unless a file can't be read.
-- New problems found by auto-sync are emailed to the admins on the admin workbook's Alerts sheet.
+- New problems found by auto-sync are emailed to the calendar's ALERT EMAILS (Calendars sheet), or else to
+  the admins on the admin workbook's Alerts sheet.
 """
 import io
 import json
@@ -714,17 +715,27 @@ def set_sweep_test_rows(n):
     _write_json(SWEEP_CONFIG_FILE, {"test_rows": int(n)})
 
 
-def send_admin_email(token, problems):
-    """Email problems to the admins on the admin Alerts sheet. Returns '' or why it was not sent."""
+def alert_recipients(problem):
+    """Who gets a problem: the ALERT EMAILS of the calendar(s) it is about (by folder or mailbox),
+    otherwise the ADMIN EMAILs on the Alerts sheet."""
+    to = [a for c in CALENDARS.values() if c["alert_emails"] and (problem.startswith((f"{c['folder']}/", f"{c['folder']}:"))
+                                                                  or (c["mailbox"] and c["mailbox"] in problem))
+          for a in c["alert_emails"]]
+    return tuple(dict.fromkeys(to)) or tuple(schedule_config.ALERTS["to"])
+
+
+def send_admin_email(token, problems, to):
+    """Email problems to the addresses in to. Returns '' or why it was not sent."""
     alerts = schedule_config.ALERTS
-    if not alerts["to"] or not alerts["sender"]:
-        return "the admin workbook's Alerts sheet needs an ADMIN EMAIL and a SEND FROM mailbox"
+    if not to or not alerts["sender"]:
+        return ("the admin workbook needs a SEND FROM mailbox on the Alerts sheet and an ADMIN EMAIL "
+                "(or the calendar's ALERT EMAILS)")
     items = "".join(f"<li>{escape(p)}</li>" for p in problems)
     html = (f"<p>SmartSchedule auto-sync found {len(problems)} new problem(s):</p><ul>{items}</ul>"
             f"<p>Fix them in the Excel file or the admin workbook. Auto-sync tries again every {SYNC_MINUTES} "
             f"minutes. You get one email per new problem; it is not repeated while the problem stays.</p>")
     msg = {"subject": f"SmartSchedule: {len(problems)} new problem(s)", "body": {"contentType": "HTML", "content": html},
-           "toRecipients": [{"emailAddress": {"address": a}} for a in alerts["to"]]}
+           "toRecipients": [{"emailAddress": {"address": a}} for a in to]}
     try:
         r = requests.post(f"https://graph.microsoft.com/v1.0/users/{alerts['sender']}/sendMail",
                           headers={"Authorization": f"Bearer {token}"},
@@ -741,9 +752,17 @@ def alert_admins(token, problems):
     come back. Returns a log line ('' when there is nothing new)."""
     current = sorted(set(problems))
     new = [p for p in current if p not in set(_read_json(ALERTS_SENT_FILE, []))]
-    if new and (err := send_admin_email(token, new)):
-        return f"⚠️ Admin email not sent: {err}"   # not marked as sent, so it is tried again next sweep
-    _write_json(ALERTS_SENT_FILE, current)
+    groups = {}
+    for p in new:   # one email per set of recipients, e.g. one per calendar
+        groups.setdefault(alert_recipients(p), []).append(p)
+    unsent, errs = set(), []
+    for to, group in groups.items():
+        if (err := send_admin_email(token, group, to)):
+            unsent.update(group)   # not marked as sent, so it is tried again next sweep
+            errs.append(err)
+    _write_json(ALERTS_SENT_FILE, [p for p in current if p not in unsent])
+    if errs:
+        return f"⚠️ Admin email not sent: {'; '.join(dict.fromkeys(errs))}"
     return f"📧 Emailed {len(new)} new problem(s) to the admins" if new else ""
 
 

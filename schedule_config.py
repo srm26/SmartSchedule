@@ -3,8 +3,10 @@
 SmartSchedule settings, kept by an admin in the Excel workbook ADMIN_FILE on SharePoint
 (ElectricalSchedule / z_Electrical Scheduling App Admin). One sheet per table:
 
-  Calendars        CALENDAR | SHAREPOINT FOLDER | MAILBOX | TIME ZONE | COLOR BY | OT REGION
+  Calendars        CALENDAR | SHAREPOINT FOLDER | MAILBOX | TIME ZONE | COLOR BY | OT REGION | ALERT EMAILS
       Every schedule file in a calendar's SharePoint folder goes to that calendar's mailbox.
+      ALERT EMAILS (optional column): comma-separated addresses that get that calendar's auto-sync problems
+      instead of the Alerts sheet admins.
       COLOR BY: FUNCTION (Function Colors sheet), FACILITY (Facilities sheet) or blank (no colors).
   Facilities       FACILITY CODE | FACILITY NAME | CITY | STATE | CALENDAR | OUTLOOK COLOR | EXCEL COLOR
       EXCEL COLOR is the template's row fill (6 hex digits); OUTLOOK COLOR is used by COLOR BY = FACILITY.
@@ -12,8 +14,8 @@ SmartSchedule settings, kept by an admin in the Excel workbook ADMIN_FILE on Sha
   OT Rules         OT REGION | DAILY HOURS | SATURDAY | SUNDAY | HOLIDAYS      (Yes / No)
   Holidays         OT REGION | DATE | HOLIDAY
   Alerts           ADMIN EMAIL | SEND FROM
-      One admin email per row; new auto-sync problems are emailed to all of them. SEND FROM (first filled
-      cell) is the mailbox the email is sent from; the app needs the Mail.Send permission for it.
+      One admin email per row; they get the new auto-sync problems not sent to a calendar's ALERT EMAILS.
+      SEND FROM (first filled cell) is the mailbox the email is sent from; the app needs Mail.Send for it.
 
 Outlook colors (all 25): red, orange, brown, yellow, green, teal, olive, blue, purple, cranberry, steel, gray,
 black, and dark red / orange / brown / yellow / green / teal / olive / blue / purple / cranberry / steel / gray.
@@ -26,13 +28,14 @@ import pandas as pd
 ADMIN_FOLDER = "z_Electrical Scheduling App Admin"
 ADMIN_FILE   = "Electrical Scheduling Admin.xlsx"
 SHEETS = {
-    "Calendars":       ["CALENDAR", "SHAREPOINT FOLDER", "MAILBOX", "TIME ZONE", "COLOR BY", "OT REGION"],
+    "Calendars":       ["CALENDAR", "SHAREPOINT FOLDER", "MAILBOX", "TIME ZONE", "COLOR BY", "OT REGION", "ALERT EMAILS"],
     "Facilities":      ["FACILITY CODE", "FACILITY NAME", "CITY", "STATE", "CALENDAR", "OUTLOOK COLOR", "EXCEL COLOR"],
     "Function Colors": ["FUNCTION", "OUTLOOK COLOR"],
     "OT Rules":        ["OT REGION", "DAILY HOURS", "SATURDAY", "SUNDAY", "HOLIDAYS"],
     "Holidays":        ["OT REGION", "DATE", "HOLIDAY"],
     "Alerts":          ["ADMIN EMAIL", "SEND FROM"],
 }
+OPTIONAL = {"ALERT EMAILS"}   # columns added later: a workbook without them still loads
 COLORS = {"red": "preset0", "orange": "preset1", "brown": "preset2", "yellow": "preset3",
           "green": "preset4", "teal": "preset5", "olive": "preset6", "blue": "preset7",
           "purple": "preset8", "cranberry": "preset9", "steel": "preset10", "dark steel": "preset11",
@@ -64,6 +67,9 @@ def _color(value):
     return preset
 
 
+_EMAIL = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+")
+
+
 def _yes(v):
     return v.lower() in ("yes", "y", "true", "x", "1")
 
@@ -80,13 +86,13 @@ def load(tables):
             warn.append(f"Admin workbook has no '{sheet}' sheet.")
             return []
         df = df.rename(columns=lambda c: str(c).strip().upper())
-        missing = [c for c in SHEETS[sheet] if c not in df.columns]
+        missing = [c for c in SHEETS[sheet] if c not in df.columns and c not in OPTIONAL]
         if missing:
             warn.append(f"Admin '{sheet}' sheet is missing column(s): {', '.join(missing)}.")
             return []
         out = []
         for i, r in df.iterrows():
-            vals = {c: _text(r[c]) for c in SHEETS[sheet]}
+            vals = {c: _text(r[c]) if c in df.columns else "" for c in SHEETS[sheet]}
             if any(vals.values()):
                 out.append((i + 2, vals))  # Excel row number, for messages
         return out
@@ -107,7 +113,12 @@ def load(tables):
             raise ValueError(f"COLOR BY '{r['COLOR BY']}' should be FUNCTION, FACILITY or blank")
         cal[key] = {"key": key, "folder": r["SHAREPOINT FOLDER"], "mailbox": r["MAILBOX"] or None,
                     "time_zone": r["TIME ZONE"], "color_by": color_by or None,
-                    "ot_region": r["OT REGION"].upper() or None}
+                    "ot_region": r["OT REGION"].upper() or None, "alert_emails": []}
+        for a in filter(None, re.split(r"[,;\s]+", r["ALERT EMAILS"])):
+            if _EMAIL.fullmatch(a):
+                cal[key]["alert_emails"].append(a)
+            else:   # a typo here must not stop the calendar from syncing: skip only the address
+                warn.append(f"Calendar {key}: ALERT EMAILS '{a}' is not an email address, so it is skipped.")
 
     def facility(r):
         code = r["FACILITY CODE"].upper()
@@ -141,7 +152,7 @@ def load(tables):
 
     def alert(r):
         for col in ("ADMIN EMAIL", "SEND FROM"):
-            if r[col] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", r[col]):
+            if r[col] and not _EMAIL.fullmatch(r[col]):
                 raise ValueError(f"{col} '{r[col]}' is not an email address")
         if r["ADMIN EMAIL"]:
             alerts["to"].append(r["ADMIN EMAIL"])
@@ -161,8 +172,9 @@ def load(tables):
     for code, f in fac.items():
         if f["calendar"] and f["calendar"] not in cal:
             warn.append(f"Facility {code} names calendar {f['calendar']}, which is not on the Calendars sheet.")
-    if "Alerts" in tables and not (alerts["to"] and alerts["sender"]):
-        warn.append("Problems are not emailed: the Alerts sheet needs at least one ADMIN EMAIL and a SEND FROM mailbox.")
+    if "Alerts" in tables and not (alerts["sender"] and (alerts["to"] or any(c["alert_emails"] for c in cal.values()))):
+        warn.append("Problems are not emailed: the Alerts sheet needs a SEND FROM mailbox and at least one ADMIN EMAIL "
+                    "(or ALERT EMAILS on the Calendars sheet).")
     return cal, fac, fn, ot, hol, warn, alerts
 
 

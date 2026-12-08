@@ -85,7 +85,7 @@ class AdminSettings(unittest.TestCase):
         self.assertEqual(list(cal), ["CHI", "LV", "ORL LOEWS", "ORL MARRIOTT"])
         self.assertEqual(cal["ORL LOEWS"], {"key": "ORL LOEWS", "folder": "Orlando - Lowes", "mailbox": "loews@x.com",
                                             "time_zone": "Eastern Standard Time", "color_by": "FACILITY",
-                                            "ot_region": "ORL"})
+                                            "ot_region": "ORL", "alert_emails": []})
         self.assertEqual(fac["HARROC"]["outlook_color"], "preset0")
         self.assertEqual(fac["HARROC"]["excel_color"], "FF7C80")
         self.assertIsNone(fac["MARWCR"]["outlook_color"])
@@ -561,6 +561,28 @@ class AdminAlerts(unittest.TestCase):
         self.assertNotIn("<li>b</li>", html)
         se.alert_admins("t", [])                                        # all fixed
         self.assertIn("Emailed 1", se.alert_admins("t", ["a"]))         # a came back: emailed again
+
+    def test_calendar_alert_emails(self):
+        t = {k: (list(cols), [list(r) for r in rows]) for k, (cols, rows) in ADMIN.items()}
+        t["Calendars"][0].append("ALERT EMAILS")
+        for r, emails in zip(t["Calendars"][1], ["chi1@x.com, chi2@x.com", "lv@x.com;oops", "", ""]):
+            r.append(emails)
+        t["Calendars"][1][2][2] = "loews@x.com"
+        cal, warn = (lambda r: (r[0], r[5]))(schedule_config.load(_tables(t)))
+        self.assertEqual((cal["CHI"]["alert_emails"], cal["LV"]["alert_emails"]), (["chi1@x.com", "chi2@x.com"], ["lv@x.com"]))
+        self.assertTrue(any("'oops'" in w for w in warn))              # bad address skipped, calendar still loads
+        _install(t)
+        try:
+            problems = ["Chicago/a.xlsx: K1 - not pushed: x", "Chicago: folder for calendar CHI could not be read (404)",
+                        "Las Vegas/b.xlsx: could not be read - x", "Orlando - Lowes/c.xlsx: K2 - Failed: x",
+                        "Admin workbook: something"]
+            self.assertIn("Emailed 5", se.alert_admins("t", problems))
+            got = {tuple(r["emailAddress"]["address"] for r in body["message"]["toRecipients"]):
+                   body["message"]["body"]["content"].count("<li>") for _, body in self.sent}
+            self.assertEqual(got, {("chi1@x.com", "chi2@x.com"): 2, ("lv@x.com",): 1,
+                                   ("admin1@x.com", "admin2@x.com"): 2})   # Loews has none: goes to the admins
+        finally:
+            _install()
 
     def test_failed_email_is_retried(self):
         self.status = 403
