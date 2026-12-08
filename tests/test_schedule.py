@@ -415,6 +415,17 @@ class Sync(unittest.TestCase):
             se.requests, se.time.sleep = orig, orig_sleep
         self.assertEqual((err, len(calls)), ("", 3))
 
+    def test_temporary_sharepoint_error_is_retried(self):
+        orig, orig_sleep, calls = se.requests, se.time.sleep, []
+        resp = types.SimpleNamespace(status_code=503, raise_for_status=lambda: None, content=b"x")
+        se.requests = types.SimpleNamespace(get=lambda *a, **k: calls.append(1) or resp)
+        se.time.sleep = lambda s: None
+        try:
+            se.download_sharepoint_file("t", "d", "i")
+        finally:
+            se.requests, se.time.sleep = orig, orig_sleep
+        self.assertEqual(len(calls), 3)
+
 
 class OutlookView(unittest.TestCase):
     PAGE1 = {"value": [
@@ -568,6 +579,19 @@ class SweepDeletes(unittest.TestCase):
         se.run_sweep()
         self.assertEqual(self.checks, 4)                       # file added, then removed
         self.assertIsNone(se.sweep_status()["error"])
+
+    def test_temporary_read_error_is_not_emailed(self):
+        sent = []
+        se.alert_admins = lambda t, p: sent.extend(p) or ""
+        err = {"Chicago/c.xlsx": "503 Server Error: Service Unavailable for url: x"}
+        se.load_all = lambda t: (self.files + [{"path": "Chicago/c.xlsx", "modified": "1"}],
+                                 {"Las Vegas/a.xlsx": pd.DataFrame([_shift("K1")])}, err, "adm")
+        se.remove_deleted_shifts = self.orig["remove_deleted_shifts"]
+        se.run_sweep()
+        self.assertEqual(sent, [])
+        err["Chicago/c.xlsx"] = "File is not a zip file"
+        se.run_sweep()
+        self.assertEqual(len(sent), 2)                         # real read error + deletes skipped
 
     def test_failed_delete_is_retried(self):
         self.delete_ok = False

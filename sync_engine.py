@@ -393,8 +393,13 @@ def get_sharepoint_files(token, drive_id=None):
 
 
 def download_sharepoint_file(token, drive_id, item_id):
-    resp = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/content",
-                        headers=_sp_headers(token), timeout=30, allow_redirects=True)
+    for attempt in range(3):   # SharePoint sometimes answers 429/5xx for a moment: try again before giving up
+        resp = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/content",
+                            headers=_sp_headers(token), timeout=30, allow_redirects=True)
+        if resp.status_code != 429 and resp.status_code < 500:
+            break
+        if attempt < 2:
+            time.sleep(5)
     resp.raise_for_status()
     return resp.content
 
@@ -516,6 +521,11 @@ def parse_lv_byDay(src, sheet_name, calendar):
     if not rows:
         raise ValueError("No valid shifts found in the selected sheet.")
     return pd.DataFrame(rows).reset_index(drop=True)
+
+
+def _temporary(err):
+    """True for a read error that is a temporary Graph/SharePoint outage (429 or 5xx): not worth an admin email."""
+    return bool(re.match(r"(429|5\d\d) ", err))
 
 
 def load_all(token):
@@ -758,7 +768,8 @@ def run_sweep():
             path, last_mod = f["path"], f["modified"]
             if path in errors:
                 log.append(f"❌ {path} — Error: {errors[path]}")
-                problems.append(f"{path}: could not be read - {errors[path]}")
+                if not _temporary(errors[path]):   # temporary outage: next sync tries again, no email
+                    problems.append(f"{path}: could not be read - {errors[path]}")
                 continue
             if path not in parsed or state.get(path, {}).get("last_modified") == last_mod:
                 continue  # not a schedule file, or unchanged
@@ -791,7 +802,8 @@ def run_sweep():
         removed, problem = remove_deleted_shifts(token, parsed, errors)
         if problem:
             status["error"] = problem
-            problems.append(problem)
+            if not all(_temporary(e) for e in errors.values()):
+                problems.append(problem)   # only temporary outages: the check runs again next sync, no email
         ok_ids  = [e for e, _, ok in removed if ok]
         bad_ids = [e for e, _, ok in removed if not ok]
         if ok_ids:
