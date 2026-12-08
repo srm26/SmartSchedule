@@ -9,7 +9,7 @@ when the App Service starts, so auto-sync no longer waits for someone to open th
 - Rows dated before today are never created or updated. Past events in Outlook are kept as history.
 - A shift is identified by DATE + TIME + SHOW + FUNCTION + FACILITY + LOCATION (no ID column), so sorting,
   filtering or inserting rows changes nothing in Outlook. Changing one of those fields replaces the event.
-  Rows with the same key (in one file or across files) are held back with a message.
+  Rows with the same key in one file are held back with a message (exact copies load once).
 - Shifts removed from Excel are deleted from Outlook (today to +18 months), unless a file can't be read.
 - New problems found by auto-sync are emailed to the admins on the admin workbook's Alerts sheet.
 """
@@ -557,9 +557,8 @@ def load_all(token):
 
 # ─── ROUTING ─────────────────────────────────────────────────────────
 def duplicate_ids(dfs):
-    """Shift keys used by more than one row (in one file or across files)."""
-    ids = pd.concat([d["EVENT_ID"] for d in dfs]) if dfs else pd.Series(dtype=object)
-    return set(ids[ids.duplicated()])
+    """Shift keys used by more than one row of the same file. The same shift in two files is not flagged."""
+    return {k for d in dfs for k in d["EVENT_ID"][d["EVENT_ID"].duplicated()]}
 
 
 def route_rows(df, dup_ids=()):

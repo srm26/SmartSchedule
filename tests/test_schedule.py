@@ -189,10 +189,10 @@ class Routing(unittest.TestCase):
         self.assertIn("not on the admin Calendars sheet", err[1])
         self.assertIn("same DATE, TIME, SHOW, FUNCTION, FACILITY and LOCATION", err[2])
 
-    def test_duplicate_ids_in_and_across_files(self):
+    def test_duplicate_ids_only_within_a_file(self):
         a = pd.DataFrame([_shift("LV-1"), _shift("LV-2"), _shift("LV-2")])
         b = pd.DataFrame([_shift("LV-1"), _shift("CHI-1")])
-        self.assertEqual(se.duplicate_ids([a, b]), {"LV-1", "LV-2"})
+        self.assertEqual(se.duplicate_ids([a, b]), {"LV-2"})
         self.assertEqual(se.duplicate_ids([]), set())
 
 
