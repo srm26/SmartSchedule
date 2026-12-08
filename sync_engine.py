@@ -526,7 +526,9 @@ def parse_lv_byDay(src, sheet_name, calendar):
         })
     if not rows:
         raise ValueError("No valid shifts found in the selected sheet.")
-    return pd.DataFrame(rows).reset_index(drop=True)
+    df = pd.DataFrame(rows)
+    # A row identical to an earlier one in every field is the same shift typed twice: keep only the first
+    return df[~df.astype(str).duplicated()].reset_index(drop=True)
 
 
 def _temporary(err):

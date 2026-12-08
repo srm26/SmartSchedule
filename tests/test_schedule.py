@@ -241,6 +241,20 @@ class Parser(unittest.TestCase):
         after = se.parse_lv_byDay(str(self.path), "By Day", "LV")
         self.assertEqual(sorted(before["EVENT_ID"]), sorted(after["EVENT_ID"]))
 
+    def test_identical_rows_load_once(self):
+        before = se.parse_lv_byDay(str(self.path), "By Day", "LV")
+        wb = load_workbook(self.path)
+        ws = wb["By Day"]
+        n, crew1 = len(before) + 2, [c.value for c in ws[1]].index("1") + 1
+        for r in (n, n + 1, n + 2):                           # three copies of row 2's values (DAY is a formula)
+            for j in range(2, ws.max_column + 1):
+                ws.cell(r, j).value = ws.cell(2, j).value
+        ws.cell(n + 2, crew1).value = "Someone Else"           # third copy has a different crew
+        wb.save(self.path)
+        after = se.parse_lv_byDay(str(self.path), "By Day", "LV")
+        self.assertEqual(len(after), len(before) + 2)          # second exact copy dropped, crew-changed copy kept
+        self.assertIn(before.loc[0, "EVENT_ID"], se.duplicate_ids([after]))
+
 
 class ShiftKeysAndLinks(unittest.TestCase):
     def test_key_ignores_spacing_and_case(self):
