@@ -826,7 +826,8 @@ def run_sweep():
     except Exception as e:
         status["error"] = str(e)
         log.append(f"❌ Sweep error: {e}")
-        problems.append(f"Auto-sync stopped with an error: {e}")
+        if not _temporary(str(e)):   # temporary Graph/SharePoint outage: next sync tries again, no email
+            problems.append(f"Auto-sync stopped with an error: {e}")
     finally:
         if token:
             try:

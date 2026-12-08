@@ -629,6 +629,19 @@ class SweepDeletes(unittest.TestCase):
         se.run_sweep()
         self.assertEqual(sent, [])
 
+    def test_temporary_sweep_error_is_not_emailed(self):
+        import requests
+        sent, msg = [], "HTTPSConnectionPool(host='graph.microsoft.com', port=443): Read timed out. (read timeout=10)"
+        se.alert_admins = lambda t, p: sent.extend(p) or ""
+        def load(t):
+            raise requests.ReadTimeout(msg)
+        se.load_all = load
+        se.run_sweep()
+        self.assertEqual((sent, se.sweep_status()["error"]), ([], msg))   # shown in the app, not emailed
+        se.load_all = lambda t: 1 / 0
+        se.run_sweep()
+        self.assertEqual(len(sent), 1)                         # a real error is still emailed
+
     def test_failed_delete_is_retried(self):
         self.delete_ok = False
         se.run_sweep()
