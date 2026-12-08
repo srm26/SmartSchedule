@@ -315,7 +315,7 @@ elif "Schedule" in page:
 
         st.divider()
         st.markdown("""<div class="ai-banner">
-            <b>AI Parsing Engine — Ready</b><br><br>
+            <b>Schedule Preview — Ready</b><br><br>
             Click Preview to review what will be created in Outlook before pushing.
         </div>""", unsafe_allow_html=True)
 
