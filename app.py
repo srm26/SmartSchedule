@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-GES SmartSchedule - AI-Powered Electrical Labor Calendar
+GES SmartSchedule - Automated Electrical Labor Calendar
 The page shows every schedule file in the SharePoint calendar folders; the sidebar picks the calendar to view.
 The 5-minute Outlook sync runs on its own (sync_engine.py, started by startup.sh).
 """
@@ -167,7 +167,7 @@ st.session_state.nav = st.session_state.get("nav", "Dashboard")
 with st.sidebar:
     st.image("GES-logo-white.png", use_container_width=True)
     st.markdown("## GES SmartSchedule")
-    st.caption("AI-Powered Electrical Labor Calendar")
+    st.caption("Automated Electrical Labor Calendar")
     st.divider()
 
     view = st.selectbox("Calendar", [ALL_VIEW] + list(CALENDARS), key="view")
@@ -207,7 +207,7 @@ with col_logo:
     st.image("GES-logo.webp", width=100)
 with col_title:
     st.markdown("## GES SmartSchedule")
-    st.caption("AI-Powered Electrical Labor Calendar — replacing manual Union Outlook entry")
+    st.caption("Automated Electrical Labor Calendar — replacing manual Union Outlook entry")
 st.divider()
 
 for w in CONFIG_WARNINGS:  # admin workbook rows that couldn't be read
