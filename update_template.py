@@ -97,13 +97,17 @@ FAC_HELP = ("FACILITY - pick the facility code from the dropdown (list is on the
             "calendars it sets the Outlook color, and it colours the row. It does not pick the calendar: every row "
             "goes to the calendar of the SharePoint folder the file is saved in.")
 
+SAVE_TEXT = ("Save the file in your calendar's folder in the SharePoint library 'Electrical Labor Schedule-All "
+             "Locations' (Chicago, Las Vegas, Orlando - Lowes, Orlando - Marriott). The folder decides the Outlook "
+             "calendar.")
+
 # Instructions lines replaced on every run: {start of the old line: new text}
 INSTRUCTION_TEXT = {
     "   that is how the app knows": "   The time zone comes from the calendar (admin workbook), not from this file.",
-    "Name: ":            "Name: <YEAR> GES Electrical Show Schedule <CITY>.xlsx   "
-                         "(e.g. 2027 GES Electrical Show Schedule ORL Loews.xlsx)",
-    "One file per city": "Save the file in your calendar's folder under ElectricalSchedule (Chicago, Las Vegas, "
-                         "Orlando - Lowes, Orlando Marriott). The folder decides the Outlook calendar.",
+    "Name: ":            "Name: <YEAR> <CITY> Electrical Labor Schedule.xlsx   "
+                         "(e.g. 2027 Chicago Electrical Labor Schedule.xlsx)",
+    "One file per city": SAVE_TEXT,
+    "Save the file in your calendar's folder": SAVE_TEXT,
     "Save to the shared SharePoint": "Shifts dated before today are not sent to Outlook. Other sheets in the workbook "
                          "are fine; the app only reads 'By Day'.",
 }
