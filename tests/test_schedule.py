@@ -535,8 +535,8 @@ class OutlookView(unittest.TestCase):
 class AdminAlerts(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.orig = (se.ALERTS_SENT_FILE, se.requests)
-        se.ALERTS_SENT_FILE = self.tmp / "sent.json"
+        self.orig = (se.ALERTS_SENT_FILE, se.ALERTS_SEEN_FILE, se.requests)
+        se.ALERTS_SENT_FILE, se.ALERTS_SEEN_FILE = self.tmp / "sent.json", self.tmp / "seen.json"
         self.sent, self.status = [], 202
 
         def post(url, headers=None, json=None, timeout=None):
@@ -545,22 +545,31 @@ class AdminAlerts(unittest.TestCase):
         se.requests = types.SimpleNamespace(post=post)
 
     def tearDown(self):
-        se.ALERTS_SENT_FILE, se.requests = self.orig
+        se.ALERTS_SENT_FILE, se.ALERTS_SEEN_FILE, se.requests = self.orig
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_only_new_problems_are_emailed(self):
+        se.alert_admins("t", ["a", "b"])                                # first seen: wait for the next sync
         self.assertIn("Emailed 2", se.alert_admins("t", ["a", "b"]))
         url, body = self.sent[0]
         self.assertIn("/users/test@x.com/sendMail", url)
         self.assertEqual([r["emailAddress"]["address"] for r in body["message"]["toRecipients"]],
                          ["admin1@x.com", "admin2@x.com"])
         self.assertEqual(se.alert_admins("t", ["a", "b"]), "")         # same problems: no email
+        self.assertEqual(se.alert_admins("t", ["b", "c"]), "")         # c is new: wait for the next sync
         self.assertIn("Emailed 1", se.alert_admins("t", ["b", "c"]))   # only c is new
         html = self.sent[-1][1]["message"]["body"]["content"]
         self.assertIn("<li>c</li>", html)
         self.assertNotIn("<li>b</li>", html)
         se.alert_admins("t", [])                                        # all fixed
+        se.alert_admins("t", ["a"])
         self.assertIn("Emailed 1", se.alert_admins("t", ["a"]))         # a came back: emailed again
+
+    def test_problem_gone_by_next_sync_is_not_emailed(self):
+        self.assertEqual(se.alert_admins("t", ["blip"]), "")
+        self.assertEqual(se.alert_admins("t", []), "")                 # cleared by itself
+        self.assertEqual(se.alert_admins("t", ["blip"]), "")           # back again: counts as new
+        self.assertEqual(self.sent, [])
 
     def test_calendar_alert_emails(self):
         t = {k: (list(cols), [list(r) for r in rows]) for k, (cols, rows) in ADMIN.items()}
@@ -576,6 +585,7 @@ class AdminAlerts(unittest.TestCase):
             problems = ["Chicago/a.xlsx: K1 - not pushed: x", "Chicago: folder for calendar CHI could not be read (404)",
                         "Las Vegas/b.xlsx: could not be read - x", "Orlando - Lowes/c.xlsx: K2 - Failed: x",
                         "Admin workbook: something"]
+            se.alert_admins("t", problems)
             self.assertIn("Emailed 5", se.alert_admins("t", problems))
             got = {tuple(r["emailAddress"]["address"] for r in body["message"]["toRecipients"]):
                    body["message"]["body"]["content"].count("<li>") for _, body in self.sent}
@@ -586,6 +596,7 @@ class AdminAlerts(unittest.TestCase):
 
     def test_failed_email_is_retried(self):
         self.status = 403
+        se.alert_admins("t", ["a"])
         self.assertIn("Mail.Send", se.alert_admins("t", ["a"]))
         self.status = 202
         self.assertIn("Emailed 1", se.alert_admins("t", ["a"]))
@@ -663,6 +674,24 @@ class SweepDeletes(unittest.TestCase):
         se.load_all = lambda t: 1 / 0
         se.run_sweep()
         self.assertEqual(len(sent), 1)                         # a real error is still emailed
+
+    def test_temporary_admin_download_error_is_not_emailed(self):
+        sent = []
+        se.alert_admins = lambda t, p: sent.extend(p) or ""
+        path = "Attachments/ElectricalSchedule/z_Electrical Scheduling App Admin/Electrical Scheduling Admin.xlsx"
+        try:
+            for err in ("HTTPSConnectionPool(host='graph.microsoft.com', port=443): Read timed out. (read timeout=10)",
+                        "503 Server Error: Service Unavailable for url: x"):
+                se.CONFIG_WARNINGS[:] = [f"Could not download the admin workbook {path} ({err}); "
+                                         "using the last settings that loaded."]
+                se.run_sweep()
+                self.assertEqual(sent, [])
+                self.assertTrue(any("Could not download" in l for l in se.sweep_status()["log"]))  # still shown
+            se.CONFIG_WARNINGS[:] = ["Calendars sheet row 3: no MAILBOX"]
+            se.run_sweep()
+            self.assertEqual(len(sent), 1)                     # a real admin workbook problem is still emailed
+        finally:
+            se.CONFIG_WARNINGS[:] = []
 
     def test_failed_delete_is_retried(self):
         self.delete_ok = False

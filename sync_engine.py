@@ -56,6 +56,7 @@ SWEEP_STATE_FILE  = DATA_DIR / "sweep_state.json"    # last synced version of ea
 SWEEP_STATUS_FILE = DATA_DIR / "sweep_status.json"   # last check / log, shown in the app sidebar
 SWEEP_CONFIG_FILE = DATA_DIR / "sweep_config.json"   # sweep test mode, set from the app sidebar
 ALERTS_SENT_FILE  = DATA_DIR / "alerts_sent.json"    # problems already emailed to the admins
+ALERTS_SEEN_FILE  = DATA_DIR / "alerts_seen.json"    # problems found by the last sync (emailed if still there)
 SYNC_FORMAT = 3   # bump when the way events are stored changes: every file is then synced again
 
 
@@ -535,7 +536,7 @@ def parse_lv_byDay(src, sheet_name, calendar):
 def _temporary(err):
     """True for a read error that is a temporary Graph/SharePoint outage (429, 5xx, timeout, dropped connection):
     not worth an admin email."""
-    return bool(re.match(r"(429|5\d\d) ", err)) or bool(re.search(r"timed out|Connection aborted|Max retries exceeded", err))
+    return bool(re.match(r"(.*\()?(429|5\d\d) ", err)) or bool(re.search(r"timed out|Connection aborted|Max retries exceeded", err))
 
 
 def load_all(token):
@@ -748,10 +749,13 @@ def send_admin_email(token, problems, to):
 
 
 def alert_admins(token, problems):
-    """Email the problems not emailed before. Fixed problems are forgotten, so they are emailed again if they
-    come back. Returns a log line ('' when there is nothing new)."""
+    """Email the problems not emailed before that were also there last sync: a problem that clears by the next
+    sync is never emailed. Fixed problems are forgotten, so they are emailed again if they come back.
+    Returns a log line ('' when there is nothing new)."""
     current = sorted(set(problems))
-    new = [p for p in current if p not in set(_read_json(ALERTS_SENT_FILE, []))]
+    seen, sent = set(_read_json(ALERTS_SEEN_FILE, [])), set(_read_json(ALERTS_SENT_FILE, []))
+    _write_json(ALERTS_SEEN_FILE, current)
+    new = [p for p in current if p in seen and p not in sent]
     groups = {}
     for p in new:   # one email per set of recipients, e.g. one per calendar
         groups.setdefault(alert_recipients(p), []).append(p)
@@ -760,7 +764,7 @@ def alert_admins(token, problems):
         if (err := send_admin_email(token, group, to)):
             unsent.update(group)   # not marked as sent, so it is tried again next sweep
             errs.append(err)
-    _write_json(ALERTS_SENT_FILE, [p for p in current if p not in unsent])
+    _write_json(ALERTS_SENT_FILE, [p for p in current if p in sent or p in new and p not in unsent])
     if errs:
         return f"⚠️ Admin email not sent: {'; '.join(dict.fromkeys(errs))}"
     return f"📧 Emailed {len(new)} new problem(s) to the admins" if new else ""
@@ -776,13 +780,13 @@ def run_sweep():
         token = get_graph_token()
         files, parsed, errors, admin_modified = load_all(token)
         state = _read_json(SWEEP_STATE_FILE, {})
-        if state.get("_admin_modified") != admin_modified or state.get("_format") != SYNC_FORMAT:
+        if admin_modified and state.get("_admin_modified") != admin_modified or state.get("_format") != SYNC_FORMAT:
             # settings changed, or a new app version stores events differently: re-check every file
             state = {"_admin_modified": admin_modified, "_format": SYNC_FORMAT}
         limit = sweep_test_rows()
         dups  = duplicate_ids(list(parsed.values()))
         log += [f"⚠️ {w}" for w in CONFIG_WARNINGS]
-        problems += [f"Admin workbook: {w}" for w in CONFIG_WARNINGS]
+        problems += [f"Admin workbook: {w}" for w in CONFIG_WARNINGS if not _temporary(w)]  # outage: no email
         for m in sorted(_all_calendar_mailboxes()):
             if (cat_err := ensure_outlook_categories(token, m)):
                 log.append(f"⚠️ Event colors: {cat_err}")
