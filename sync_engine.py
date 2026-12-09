@@ -468,6 +468,10 @@ def _read_link_urls(src, sheet_name):
             if row[li].hyperlink is not None and row[li].hyperlink.target}
 
 
+_SHIFT_COLS = ("EVENT_ID", "DATE", "END_DATE", "SHOW", "FUNCTION", "LOCATION", "TIME", "FOREMAN", "NOTES",
+               "TOTAL_CREW", "CREW_LIST", "SCHEDULE_TYPE", "TIME_ZONE", "LINKS", "FACILITY", "CALENDAR", "EXTRA_CREW")
+
+
 def parse_lv_byDay(src, sheet_name, calendar):
     """Parse the 'By Day' sheet of the GES Electrical Show Schedule template; every row goes to `calendar`.
 
@@ -535,8 +539,8 @@ def parse_lv_byDay(src, sheet_name, calendar):
             "CALENDAR":      calendar,
             "EXTRA_CREW":    extra,  # unnamed '+N' crew, used by the Overtime page
         })
-    if not rows:
-        raise ValueError("No valid shifts found in the selected sheet.")
+    if not rows:   # a blank file is 'no shifts yet', not an error
+        return pd.DataFrame(columns=[*_SHIFT_COLS]).astype({"DATE": "datetime64[ns]"})
     df = pd.DataFrame(rows)
     # A row identical to an earlier one in every field is the same shift typed twice: keep only the first
     return df[~df.astype(str).duplicated()].reset_index(drop=True)
@@ -646,7 +650,7 @@ def remove_deleted_shifts(token, parsed, errors):
     if errors:
         return [], ("Deleted shifts were NOT removed from Outlook — could not read: " + ", ".join(errors)
                     + ". Fix or remove that file.")
-    have = {d["CALENDAR"].iloc[0] for d in parsed.values()}
+    have = {k for k, c in CALENDARS.items() for p in parsed if p.startswith(f"{c['folder']}/")}  # blank files count
     unsafe = {c["mailbox"] for k, c in CALENDARS.items() if k not in have}
     mailboxes = _all_calendar_mailboxes() - unsafe
     dups = duplicate_ids(list(parsed.values()))

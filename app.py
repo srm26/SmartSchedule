@@ -216,9 +216,9 @@ for name, err in sp_errors.items():
     st.error(f"**{name}** could not be read: {err}")
 
 # ─── The rows of the chosen calendar (or all) ────────────────────────
-_frames = [d for d in sp_parsed.values() if view == ALL_VIEW or d["CALENDAR"].iloc[0] == view]
+_frames = [d for d in sp_parsed.values() if not d.empty and (view == ALL_VIEW or d["CALENDAR"].iloc[0] == view)]
 if not _frames:
-    st.info(f"No schedule files found for **{view}**. Save the schedule in the calendar's SharePoint folder, "
+    st.info(f"No shifts found for **{view}**. Add them to the schedule file in the calendar's SharePoint folder, "
             f"then click Refresh from SharePoint.")
     st.stop()
 df    = pd.concat(_frames, ignore_index=True)

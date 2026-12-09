@@ -205,6 +205,17 @@ class Parser(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)  # pandas may still hold the file open on Windows
 
+    def test_blank_file_has_no_shifts(self):
+        wb = load_workbook(self.path)
+        ws = wb["By Day"]
+        for row in ws.iter_rows(min_row=2):
+            for c in row:
+                c.value = None
+        wb.save(self.path)
+        df = se.parse_lv_byDay(str(self.path), "By Day", "LV")     # no error
+        self.assertTrue(df.empty)
+        self.assertEqual(int((df["DATE"] >= se.today()).sum()), 0)
+
     def test_rows_keys_links_and_table_headers(self):
         # The template is an Excel table: crew headers are text ('1'), DAY is a formula, there is no ID column
         wb = load_workbook(self.path)
@@ -395,6 +406,14 @@ class Sync(unittest.TestCase):
         removed, problem = se.remove_deleted_shifts("t", self.files(), {"Chicago/c.xlsx": "bad"})
         self.assertEqual((removed, self.deleted), ([], []))
         self.assertIn("could not read: Chicago/c.xlsx", problem)
+
+    def test_blank_files_delete_old_events(self):
+        blank = pd.DataFrame(columns=[*se._SHIFT_COLS]).astype({"DATE": "datetime64[ns]"})
+        files = {p: blank for p in self.files()}           # starting from scratch: every file is blank
+        self.cal = {"test@x.com": {"LV-1": {"graph_id": "g1"}}, "loews@x.com": {"ORL-1": {"graph_id": "g4"}}}
+        removed, problem = se.remove_deleted_shifts("t", files, {})
+        self.assertEqual(problem, "")
+        self.assertEqual(sorted(self.deleted), [("loews@x.com", "g4"), ("test@x.com", "g1")])
 
     def test_calendar_without_files_protects_its_mailbox(self):
         files = self.files()
