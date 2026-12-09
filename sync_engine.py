@@ -46,8 +46,9 @@ SYNC_MINUTES  = 5
 DELETE_DAYS_AHEAD = 548                  # removed shifts are deleted from today through about 18 months ahead
 
 SP_HOSTNAME = "viadcorp.sharepoint.com"
-SP_SITE     = "/sites/ErinsTestSandbox"
-SP_FOLDER   = "Attachments/ElectricalSchedule"
+SP_SITE     = "/sites/GESPreferredProperties"
+SP_LIBRARY  = "Electrical Labor Schedule-All Locations"   # document library name, as shown in SharePoint
+SP_FOLDER   = ""                         # folder in the library holding the calendar + admin folders ("" = top)
 ROOT        = Path(__file__).resolve().parent
 
 # On App Service the app folder is a read-only package; /home is writable and survives restarts.
@@ -351,16 +352,24 @@ def _drive_id(token):
     site = requests.get(f"https://graph.microsoft.com/v1.0/sites/{SP_HOSTNAME}:{SP_SITE}",
                         headers=_sp_headers(token), timeout=10)
     site.raise_for_status()
-    drive = requests.get(f"https://graph.microsoft.com/v1.0/sites/{site.json()['id']}/drive",
-                         headers=_sp_headers(token), timeout=10)
-    drive.raise_for_status()
-    return drive.json()["id"]
+    drives = requests.get(f"https://graph.microsoft.com/v1.0/sites/{site.json()['id']}/drives",
+                          headers=_sp_headers(token), timeout=10)
+    drives.raise_for_status()
+    for d in drives.json()["value"]:
+        if d["name"] == SP_LIBRARY:
+            return d["id"]
+    raise ValueError(f"SharePoint library '{SP_LIBRARY}' not found on {SP_SITE}")
+
+
+def _sp_path(*parts):
+    """Path in the library: SP_FOLDER (may be blank) / parts."""
+    return "/".join(p for p in (SP_FOLDER, *parts) if p)
 
 
 def load_admin(token, drive_id=None):
     """Download the admin workbook and load it into schedule_config. Returns its last-modified time ('' if not read)."""
     drive_id = drive_id or _drive_id(token)
-    path = f"{SP_FOLDER}/{schedule_config.ADMIN_FOLDER}/{schedule_config.ADMIN_FILE}"
+    path = _sp_path(schedule_config.ADMIN_FOLDER, schedule_config.ADMIN_FILE)
     try:
         item = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive_id}/root:/{path}",
                             headers=_sp_headers(token), timeout=10)
@@ -379,7 +388,7 @@ def get_sharepoint_files(token, drive_id=None):
     drive_id = drive_id or _drive_id(token)
     files, folder_errors = [], {}
     for key, c in CALENDARS.items():
-        resp = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive_id}/root:/{SP_FOLDER}/{c['folder']}:/children",
+        resp = requests.get(f"https://graph.microsoft.com/v1.0/drives/{drive_id}/root:/{_sp_path(c['folder'])}:/children",
                             headers=_sp_headers(token),
                             params={"$select": "id,name,lastModifiedDateTime,file", "$top": "200"}, timeout=10)
         if resp.status_code != 200:

@@ -532,6 +532,24 @@ class OutlookView(unittest.TestCase):
         self.assertEqual(se.events_on_day(events, "2027-01-07"), [])  # all-day end is exclusive
 
 
+class SharePointLocation(unittest.TestCase):
+    def test_library_and_paths(self):
+        orig = (se.requests, se.SP_FOLDER)
+        def get(url, headers=None, timeout=None):
+            body = ({"value": [{"name": "Documents", "id": "d0"}, {"name": se.SP_LIBRARY, "id": "d1"}]}
+                    if url.endswith("/drives") else {"id": "site"})
+            return types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: body)
+        se.requests = types.SimpleNamespace(get=get)
+        try:
+            self.assertEqual(se._drive_id("t"), "d1")              # the named library, not the default one
+            se.SP_FOLDER = ""
+            self.assertEqual(se._sp_path("Chicago"), "Chicago")
+            se.SP_FOLDER = "Top/Sub"
+            self.assertEqual(se._sp_path("Chicago", "a.xlsx"), "Top/Sub/Chicago/a.xlsx")
+        finally:
+            se.requests, se.SP_FOLDER = orig
+
+
 class AdminAlerts(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

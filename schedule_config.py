@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 SmartSchedule settings, kept by an admin in the Excel workbook ADMIN_FILE on SharePoint
-(ElectricalSchedule / z_Electrical Scheduling App Admin). One sheet per table:
+(Electrical Labor Schedule-All Locations / z_Labor Schedule App Admin). One sheet per table:
 
   Calendars        CALENDAR | SHAREPOINT FOLDER | MAILBOX | TIME ZONE | COLOR BY | OT REGION | ALERT EMAILS
       Every schedule file in a calendar's SharePoint folder goes to that calendar's mailbox.
@@ -25,7 +25,7 @@ apply() updates the dicts below in place, so modules that imported them see the 
 import re
 import pandas as pd
 
-ADMIN_FOLDER = "z_Electrical Scheduling App Admin"
+ADMIN_FOLDER = "z_Labor Schedule App Admin"
 ADMIN_FILE   = "Electrical Scheduling Admin.xlsx"
 SHEETS = {
     "Calendars":       ["CALENDAR", "SHAREPOINT FOLDER", "MAILBOX", "TIME ZONE", "COLOR BY", "OT REGION", "ALERT EMAILS"],
